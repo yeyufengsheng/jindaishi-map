@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="referrer" content="no-referrer"><meta name="description" content="在地图上看1911年至1951年的中国近代史，查人物、部队、城市、战役与时局变化。"><link rel="icon" href="data:,"><meta name="atlas-version" content="16aff0f7664be"><title>中国近代史全景地图 · V3.5.3</title><style>/* required styles */
+<meta name="referrer" content="no-referrer"><meta name="description" content="在地图上看1911年至1951年的中国近代史，查人物、部队、城市、战役与时局变化。"><link rel="icon" href="data:,"><meta name="atlas-version" content="2a6d93d7f0599"><title>中国近代史全景地图 · V3.5.3</title><style>/* required styles */
 
 .leaflet-pane,
 .leaflet-tile,
@@ -1819,6 +1819,7 @@ body[data-map-layout] #sheet .content button{overflow-wrap:anywhere}
 }
 </style>
 </head><body class="dark"><style>
+#boot ~ *, #boot ~ * *{font-family:system-ui,sans-serif!important}
 #boot{position:fixed;inset:0;z-index:5000;display:grid;place-items:center;padding:22px;background:radial-gradient(ellipse at 50% 65%,#203a39,#0c191a 85%);color:#f8f2e3}
 #boot section{width:min(326px,100%);text-align:center}
 #boot h1{font:600 clamp(23px,7vw,32px)/1.5 "Songti SC","SimSun",serif;letter-spacing:.08em;margin:0}
@@ -1909,17 +1910,17 @@ function atlasNetwork(root,manifest){
   const options=[best,...origins.filter(x=>x!==best)]
   let high=0
   function count(n){if(n>high&&n<=length){high=n;progress?.(n)}}
-  async function verified(response){
+  async function verified(response,touch){
    if(response.status!==200||response.headers.has('content-range')||/html/i.test(response.headers.get('content-type')||''))throw Error('Invalid response')
    let bytes
-   if(progress&&response.body?.getReader){
+   if(response.body?.getReader){
     const reader=response.body.getReader()
     bytes=new Uint8Array(length)
     let i=0
     for(;;){
      const {value,done}=await reader.read()
      if(done)break
-     bytes.set(value,i);i+=value.length;count(Math.min(i,length-1))
+     bytes.set(value,i);i+=value.length;touch?.();count(Math.min(i,length-1))
     }
     if(i!==length)throw Error('Short response')
    }else bytes=new Uint8Array(await response.arrayBuffer())
@@ -1947,10 +1948,16 @@ function atlasNetwork(root,manifest){
     if(next<options.length){clearTimeout(timer);timer=setTimeout(launch,stagger)}
     const stop=new AbortController(),cancel=()=>stop.abort()
     abort.signal.addEventListener('abort',cancel,{once:true})
-    const timeout=setTimeout(cancel,slow?45000:length>350000?18000:8400)
+    // Slow is different from stalled. A progressing transfer keeps its slot.
+    const idle=slow?45000:length>350000?18000:10000
+    let timeout=setTimeout(cancel,idle)
+    const touch=()=>{
+     clearTimeout(timeout);timeout=setTimeout(cancel,idle)
+     if(!ended&&next<options.length){clearTimeout(timer);timer=setTimeout(launch,slow?6500:3200)}
+    }
     fetch(new URL(name,base),{signal:stop.signal,mode:'cors',credentials:'omit',redirect:'error',
      referrerPolicy:'no-referrer',cache:fresh?'reload':'force-cache'})
-     .then(verified).then(bytes=>{
+     .then(r=>verified(r,touch)).then(bytes=>{
       if(!ended){ended=true;best=base;resolve(bytes)}
      }).catch(()=>{
       active--
@@ -2009,7 +2016,7 @@ function atlasNetwork(root,manifest){
   if(downloaded.has(name))return downloaded.get(name)
   for(let i=0;;i++){
    try{
-    const bytes=await net.read(name,{fresh:i>0||!!(track&&retries),cacheFirst:!i,retain:true,
+    const bytes=await net.read(name,{fresh:i>0||!!(track&&retries),cacheFirst:!i,retain:true,slow:!track,
      progress:track?n=>report(name,n):undefined})
     if(track)downloaded.set(name,bytes)
     return bytes
